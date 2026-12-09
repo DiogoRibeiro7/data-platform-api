@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import strawberry
 from graphql import (
     FieldNode,
@@ -14,6 +16,8 @@ from graphql import (
 from strawberry.types import Info
 
 from data_platform_api.catalogue import ApiError, CatalogueSession, Page, Record
+from data_platform_api.downloads import ArtifactReader
+from data_platform_api.records import RecordPage, query_records
 
 
 def validate_query(query: str) -> None:
@@ -28,6 +32,14 @@ def validate_query(query: str) -> None:
         raise GraphQLError("Only query operations are supported.")
     if len(operation.selection_set.selections) > 4:
         raise GraphQLError("Too many root fields.")
+    # Each record query can scan a whole bounded artifact. Restrict its multiplicity
+    # independently of aliases and ordinary metadata selection limits.
+    record_fields = sum(
+        isinstance(node, FieldNode) and node.name.value == "datasetRecords"
+        for node in operation.selection_set.selections
+    )
+    if record_fields > 1:
+        raise GraphQLError("Only one datasetRecords field per operation is supported.")
     fields = aliases = 0
 
     def visit(selection: SelectionSetNode, depth: int) -> None:
@@ -47,6 +59,14 @@ def validate_query(query: str) -> None:
                 visit(node.selection_set, depth + 1)
 
     visit(operation.selection_set, 1)
+
+
+@dataclass(frozen=True, slots=True)
+class GraphQLContext:
+    """Authenticated request-local catalogue and verified artifact reader."""
+
+    catalogue: CatalogueSession
+    artifact_reader: ArtifactReader
 
 
 @strawberry.type
@@ -102,6 +122,43 @@ class DatasetPage:
         )
 
 
+@strawberry.type
+class RecordColumn:
+    """Projection name and Arrow type used to interpret scalar values."""
+
+    name: str
+    data_type: str
+
+
+@strawberry.type
+class DatasetRecords:
+    """A bounded page of records, in pinned Parquet row order."""
+
+    dataset_id: str
+    version: str
+    artifact_sha256: str
+    columns: list[RecordColumn]
+    records: list[list[str | None]]
+    total_rows: int
+    next_offset: int | None
+
+    @classmethod
+    def from_page(cls, page: RecordPage) -> DatasetRecords:
+        """Map the transport-independent record page to the GraphQL schema."""
+        return cls(
+            dataset_id=page.dataset_id,
+            version=page.version,
+            artifact_sha256=page.artifact_sha256,
+            columns=[
+                RecordColumn(name=column.name, data_type=column.data_type)
+                for column in page.columns
+            ],
+            records=[list(row) for row in page.rows],
+            total_rows=page.total_rows,
+            next_offset=page.next_offset,
+        )
+
+
 def _public_error(error: ApiError) -> GraphQLError:
     return GraphQLError(str(error), extensions={"code": error.code})
 
@@ -111,21 +168,23 @@ class Query:
     @strawberry.field
     def datasets(
         self,
-        info: Info[CatalogueSession, None],
+        info: Info[GraphQLContext, None],
         query: str | None = None,
         first: int = 20,
         after: str | None = None,
     ) -> DatasetPage:
         """List or search verified versions."""
         try:
-            return DatasetPage.from_page(info.context.page(query=query, first=first, after=after))
+            return DatasetPage.from_page(
+                info.context.catalogue.page(query=query, first=first, after=after)
+            )
         except ApiError as error:
             raise _public_error(error) from None
 
     @strawberry.field
     def dataset_versions(
         self,
-        info: Info[CatalogueSession, None],
+        info: Info[GraphQLContext, None],
         dataset_id: str,
         first: int = 20,
         after: str | None = None,
@@ -133,18 +192,42 @@ class Query:
         """List immutable versions of a dataset."""
         try:
             return DatasetPage.from_page(
-                info.context.page(dataset_id=dataset_id, first=first, after=after)
+                info.context.catalogue.page(dataset_id=dataset_id, first=first, after=after)
             )
         except ApiError as error:
             raise _public_error(error) from None
 
     @strawberry.field
     def dataset(
-        self, info: Info[CatalogueSession, None], dataset_id: str, version: str
+        self, info: Info[GraphQLContext, None], dataset_id: str, version: str
     ) -> Dataset:
         """Resolve a specific dataset version."""
         try:
-            return Dataset.from_record(info.context.get(dataset_id, version))
+            return Dataset.from_record(info.context.catalogue.get(dataset_id, version))
+        except ApiError as error:
+            raise _public_error(error) from None
+
+    @strawberry.field
+    def dataset_records(
+        self,
+        info: Info[GraphQLContext, None],
+        dataset_id: str,
+        version: str,
+        columns: list[str],
+        first: int = 20,
+        offset: int = 0,
+    ) -> DatasetRecords:
+        """Project flat scalar records from one immutable verified dataset."""
+        try:
+            record = info.context.catalogue.get(dataset_id, version)
+            page = query_records(
+                record,
+                info.context.artifact_reader,
+                columns=tuple(columns),
+                first=first,
+                offset=offset,
+            )
+            return DatasetRecords.from_page(page)
         except ApiError as error:
             raise _public_error(error) from None
 

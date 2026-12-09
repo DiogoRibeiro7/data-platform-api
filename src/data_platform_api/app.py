@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from data_platform_api.catalogue import ApiError, CatalogueSession, Page, Record, SourceFactory
 from data_platform_api.downloads import ArtifactReader, download_parquet
-from data_platform_api.graphql_api import schema, validate_query
+from data_platform_api.graphql_api import GraphQLContext, schema, validate_query
 from data_platform_api.sdk import OfflineCatalogue, read_offline_artifact
 
 MAX_BODY = 16 * 1024
@@ -27,6 +27,8 @@ HTTP_STATUS = {
     "ARTIFACT_UNAVAILABLE": 503,
     "ARTIFACT_LIMIT": 413,
     "PARTITIONED_DATASET": 409,
+    "RECORD_LIMIT": 413,
+    "UNSUPPORTED_COLUMN_TYPE": 400,
 }
 
 
@@ -45,7 +47,9 @@ def _error(code: str, message: str, status: int) -> JSONResponse:
     )
 
 
-def _execute(body: GraphQLRequest, session: CatalogueSession) -> JSONResponse:
+def _execute(
+    body: GraphQLRequest, session: CatalogueSession, artifact_reader: ArtifactReader
+) -> JSONResponse:
     try:
         validate_query(body.query)
     except (GraphQLError, RecursionError):
@@ -54,7 +58,7 @@ def _execute(body: GraphQLRequest, session: CatalogueSession) -> JSONResponse:
         body.query,
         variable_values=body.variables,
         operation_name=body.operationName,
-        context_value=session,
+        context_value=GraphQLContext(catalogue=session, artifact_reader=artifact_reader),
     )
     payload: dict[str, Any] = {"data": result.data}
     if result.errors:
@@ -183,6 +187,6 @@ def create_app(
         except ValidationError:
             raise HTTPException(status_code=400, detail={"code": "INVALID_REQUEST"}) from None
         # The SDK is synchronous: do not block the ASGI event loop.
-        return await run_in_threadpool(_execute, body, current)
+        return await run_in_threadpool(_execute, body, current, artifact_reader)
 
     return app

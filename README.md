@@ -74,6 +74,46 @@ No alternate provider or version is attempted. Partition-aware downloads and v4 
 catalogue discovery remain deferred. The full response is buffered by design; this is not
 unbounded streaming and does not support bulk files above the limit.
 
+## Bounded GraphQL record queries
+
+Use an explicit dataset ID, catalogue SHA-256, column projection and row page:
+
+```graphql
+query Preview($version: String!) {
+  datasetRecords(
+    datasetId: "synthetic.observations"
+    version: $version
+    columns: ["year", "value"]
+    first: 20
+    offset: 0
+  ) {
+    version
+    artifactSha256
+    columns { name dataType }
+    records
+    totalRows
+    nextOffset
+  }
+}
+```
+
+Each record is an array in the requested column order. Non-null scalar values are
+strings, interpreted using the corresponding Arrow data type; null remains null.
+This preserves large integers and decimals and permits round-trip floating-point
+strings, including inf and nan. Supported columns: boolean, integer, floating-point,
+decimal, string and date. Binary, timestamp and nested columns are refused explicitly.
+Pagination uses the original pinned Parquet row order; pass nextOffset to continue.
+
+The endpoint allows one record query per GraphQL operation. It verifies the original
+artifact and enforces the existing 8 MiB compressed size limit, a 100,000-row scan
+limit, at most 32 MiB declared uncompressed column-chunk data, 256 row groups,
+128 physical columns, 16 projected columns, 100 returned rows, 4 KiB per cell and
+256 KiB serialized record values. These are conservative application limits, not a
+hard operating-system memory or execution-time guarantee. Oversized datasets or
+projections fail closed, rather than silently truncating data. No arbitrary SQL,
+filters, joins, remote providers, partitioned datasets or latest-version fallback
+are accepted. Use the access SDK and SQL engines for larger analytical workloads.
+
 ## CI runners
 
 CI uses GitHub-hosted runners by default. If a compatible self-hosted Linux x64 runner with
@@ -82,7 +122,7 @@ DP_RUNNER to docker to use it. Only trusted contributors should have access to s
 
 ## Scope
 
-Read-only offline metadata and bounded downloads from access v0.3.0. No remote providers,
+Read-only offline metadata, bounded downloads and GraphQL record queries from access v0.3.0. No remote providers,
 mutations, subscriptions, deployment or write credentials. The GraphQL endpoint
 accepts one bounded query without fragments, directives or introspection. Both
 transports share validation, metadata mapping, paging and stable errors; REST uses
