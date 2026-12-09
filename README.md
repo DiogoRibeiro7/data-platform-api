@@ -90,7 +90,7 @@ snake_case and GraphQL camelCase. SDK calls run on worker threads with request-l
 memoization and a new SDK client per request. Metadata is one authorization scope.
 
 The result cap does not bound the SDK's full local catalogue scan. Before deployment,
-commit a reviewed dependency lock, add real nonempty verified catalogue tests,
+commit a reviewed dependency lock, confirm CI passes,
 complete execution/concurrency limits and per-dataset authorization as needed, and
 configure authenticated hosting. No cloud provider is selected. This private
 repository is not yet pinned by the control plane.
