@@ -165,6 +165,35 @@ cache; the offline Compose configuration remains read-only. See
 [canonical deployment](docs/canonical-deployment.md) for configuration, the optional
 Compose override and hosted release gates.
 
+## Release validation
+
+Use the manual **Prepare API release candidate** workflow from main to generate the
+missing Poetry lock, resolve the Docker base image digest and validate the resulting
+candidate. Enable the optional create_review_branch input to push a new branch
+containing only the validated lock and Dockerfile. The workflow never opens a PR,
+merges main, publishes an image or provisions a service. Review the branch and its
+workflow evidence before merging. Diagnostics are uploaded when the runner starts
+and the validation command produces a log.
+
+The workflow needs a Docker-capable Linux runner. If GitHub-hosted minutes are not
+available, register an appropriate dedicated runner and select it with
+DP_DOCKER_RUNNER=docker, or run the same validation on a trusted local machine with
+Python 3.13, Poetry 2.5.1, Git, and Docker (including Buildx):
+
+```bash
+python tools/release_candidate.py
+```
+
+Start from a clean checkout. The command generates a lock only when one is absent,
+keeps an existing digest pin, verifies dependencies, runs lint, strict typing,
+tests and package building, builds the locked Docker image and exercises it with
+networking disabled. No image is pushed. A failed command stops the process; any
+generated local files remain for inspection and must not be committed as validated.
+Successful validation permits review of poetry.lock and Dockerfile, not deployment.
+The private control plane must then record the new reviewed commit and recheck its
+SDK pins. Docker base image pinning does not freeze operating-system package
+repositories or establish byte-for-byte image reproducibility.
+
 ## CI runners
 
 CI uses GitHub-hosted runners by default. If a compatible self-hosted Linux x64 runner with

@@ -40,7 +40,8 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 RUN groupadd --system --gid 10001 api \
     && useradd --system --uid 10001 --gid 10001 --create-home \
         --home-dir /home/api --shell /usr/sbin/nologin api \
-    && mkdir -p /data/cache/raw /data/cache/curated
+    && mkdir -p /data/cache/raw /data/cache/curated \
+    && chown -R 10001:10001 /data/cache
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv

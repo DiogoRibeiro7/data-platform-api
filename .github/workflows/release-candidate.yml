@@ -1,0 +1,106 @@
+name: Prepare API release candidate
+
+# Manual operator decision only: no deployment, image push, or cloud credentials.
+on:
+  workflow_dispatch:
+    inputs:
+      create_review_branch:
+        description: Push the validated lock and Dockerfile to a new review branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-release-candidate
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.DP_DOCKER_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-docker"]') || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Poetry
+        run: pipx install --python "$(command -v python)" poetry==2.5.1
+      - name: Prepare and validate the candidate
+        shell: bash
+        env:
+          POETRY_VIRTUALENVS_IN_PROJECT: "true"
+        run: |
+          set -o pipefail
+          python tools/release_candidate.py 2>&1 | tee "$RUNNER_TEMP/api-release.log"
+      - name: Check that only reviewed inputs changed
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          paths = subprocess.check_output(
+              ["git", "status", "--porcelain", "--untracked-files=normal"],
+              text=True,
+          ).splitlines()
+          assert all(line[3:] in {"poetry.lock", "Dockerfile"} for line in paths), paths
+          PY
+      - name: Upload validated release inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-release-inputs
+          path: |
+            poetry.lock
+            Dockerfile
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve validation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-release-diagnostics
+          path: ${{ runner.temp }}/api-release.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  review-branch:
+    if: github.ref == 'refs/heads/main' && inputs.create_review_branch
+    needs: validate
+    runs-on: ${{ vars.DP_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-ci"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Only this separate job has a repository write token; it runs no project code.
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-release-inputs
+          path: ${{ runner.temp }}/api-release-inputs
+      - name: Push review branch (not main)
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/api-release-inputs/poetry.lock" poetry.lock
+          cp "$RUNNER_TEMP/api-release-inputs/Dockerfile" Dockerfile
+          git add -- poetry.lock Dockerfile
+          if git diff --cached --quiet; then
+            echo "The locked inputs are unchanged." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="release/validated-inputs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: lock validated API release inputs"
+          git push origin "HEAD:refs/heads/$branch"
+          printf '[Create PR](https://github.com/%s/compare/main...%s?expand=1)\n' \
+            "$REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
