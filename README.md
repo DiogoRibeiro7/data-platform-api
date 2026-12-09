@@ -111,7 +111,7 @@ limit, at most 32 MiB declared uncompressed column-chunk data, 256 row groups,
 256 KiB serialized record values. These are conservative application limits, not a
 hard operating-system memory or execution-time guarantee. Oversized datasets or
 projections fail closed, rather than silently truncating data. No arbitrary SQL,
-filters, joins, remote providers, partitioned datasets or latest-version fallback
+filters, joins, client-selected providers, partitioned datasets or latest-version fallback
 are accepted. Use the access SDK and SQL engines for larger analytical workloads.
 
 ## Docker (local deployment)
@@ -155,6 +155,16 @@ The current offline cache mount cannot simply be replaced by an ephemeral hosted
 filesystem. No registry publication, cloud resource, schedule or paid infrastructure
 is created by these files.
 
+## Canonical archive (opt-in)
+
+The default remains offline. An operator can enable canonical mode with a bounded
+allowlist of exact dataset/catalogue pins and a dedicated read-only R2 credential.
+REST and GraphQL then fetch verified cache misses through the same access SDK,
+without remote catalogue enumeration or provider fallback. Use a dedicated writable
+cache; the offline Compose configuration remains read-only. See
+[canonical deployment](docs/canonical-deployment.md) for configuration, the optional
+Compose override and hosted release gates.
+
 ## CI runners
 
 CI uses GitHub-hosted runners by default. If a compatible self-hosted Linux x64 runner with
@@ -163,8 +173,9 @@ DP_RUNNER to docker to use it. Only trusted contributors should have access to s
 
 ## Scope
 
-Read-only offline metadata, bounded downloads and GraphQL record queries from access v0.3.0. No remote providers,
-mutations, subscriptions, hosted deployment or write credentials. The GraphQL endpoint
+Read-only metadata, bounded downloads and GraphQL record queries from access v0.3.0.
+Offline by default; canonical archive reads are opt-in. No mutations, subscriptions,
+hosted deployment or write credentials. The GraphQL endpoint
 accepts one bounded query without fragments, directives or introspection. Both
 transports share validation, metadata mapping, paging and stable errors; REST uses
 snake_case and GraphQL camelCase. SDK calls run on worker threads with request-local
