@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Both stages use the same Python ABI and filesystem layout.
-FROM python:3.13-slim AS builder
+FROM docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
 
 ARG POETRY_VERSION=2.5.1
 ARG ALLOW_UNLOCKED=0
@@ -28,7 +28,7 @@ RUN if [ -f poetry.lock ]; then \
     fi \
     && poetry sync --only main --no-ansi
 
-FROM python:3.13-slim AS runtime
+FROM docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     HOME=/home/api \
