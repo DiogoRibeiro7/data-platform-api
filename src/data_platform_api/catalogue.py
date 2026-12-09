@@ -17,6 +17,9 @@ MESSAGES = {
     "INVALID_CURSOR": "Invalid or stale continuation cursor.",
     "CATALOGUE_UNAVAILABLE": "Verified catalogue unavailable.",
     "CATALOGUE_LIMIT": "Catalogue exceeds the configured result limit.",
+    "ARTIFACT_UNAVAILABLE": "Verified dataset artifact unavailable.",
+    "ARTIFACT_LIMIT": "Dataset artifact exceeds the download size limit.",
+    "PARTITIONED_DATASET": "Partitioned datasets require a partition-aware download.",
 }
 MAX_PAGE = 100
 MAX_SNAPSHOT_RECORDS = 5000
