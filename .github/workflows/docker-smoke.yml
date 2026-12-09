@@ -1,6 +1,6 @@
 name: Docker smoke test
 
-# Opt-in while hosted runner availability and the lock file remain unresolved.
+# Manual validation of the committed, locked image.
 on:
   workflow_dispatch:
 
@@ -9,14 +9,14 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ${{ vars.DP_DOCKER_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-docker"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build development image
-        run: docker build --build-arg ALLOW_UNLOCKED=1 --tag data-platform-api:smoke .
+      - name: Build locked image
+        run: docker build --tag data-platform-api:smoke .
       - name: Smoke test offline and read-only
         run: |
           docker run --rm --network none --read-only \
