@@ -51,7 +51,7 @@ def _cell(value: object) -> str | None:
         return None
     if isinstance(value, bool):
         result = "true" if value else "false"
-    elif isinstance(value, (str, int, float, Decimal)):
+    elif isinstance(value, str | int | float | Decimal):
         result = str(value)
     elif isinstance(value, date):
         result = value.isoformat()
