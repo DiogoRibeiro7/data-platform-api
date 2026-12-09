@@ -165,6 +165,10 @@ class CanonicalArchive:
             raise ValueError("DPL_API_ARCHIVE must be local or r2 in canonical mode.")
         return cls(pins, cache, archive)
 
+    def source(self) -> CanonicalArchive:
+        """Return the shared, serialized catalogue adapter."""
+        return self
+
     def _client(self) -> DataClient:
         """Create an isolated SDK client without routing or alternate providers."""
         return DataClient(
