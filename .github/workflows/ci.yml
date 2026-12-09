@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DP_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-ci"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Poetry
-        run: pipx install poetry==2.5.1
+        run: pipx install --python "$(command -v python)" poetry==2.5.1
       - name: Install
         run: poetry install --no-interaction
       - name: Lint
