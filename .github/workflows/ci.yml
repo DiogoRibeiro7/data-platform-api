@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,8 +21,16 @@ jobs:
           python-version: "3.13"
       - name: Install Poetry
         run: pipx install --python "$(command -v python)" poetry==2.5.1
-      - name: Install
-        run: poetry install --no-interaction
+      - name: Install dependencies
+        run: |
+          if [ -f poetry.lock ]; then
+            poetry check --lock
+            poetry sync --no-interaction
+            git diff --exit-code -- poetry.lock
+          else
+            echo "::warning::No reviewed lock exists; this is development validation only."
+            poetry install --no-interaction
+          fi
       - name: Lint
         run: poetry run ruff check .
       - name: Type check
