@@ -1,6 +1,6 @@
 # data-platform-api
 
-Private REST and GraphQL serving application over the verified data-platform-access SDK.
+REST and GraphQL serving application over the verified data-platform-access SDK.
 Deployment settings and credentials remain in the private control plane.
 
 ## Run locally
@@ -123,11 +123,9 @@ probe at /health/live. Docker Compose publishes the port on host loopback only
 memory, process and privilege limits. The container does not download upstream data
 or require provider credentials. It can start with an empty cache.
 
-Builds require a reviewed poetry.lock by default. Until that lock is available,
-use the explicit development-only override. For example, in PowerShell:
+Builds use the committed Poetry lock and digest-pinned base images. For example, in PowerShell:
 
 ```powershell
-$env:DPL_API_ALLOW_UNLOCKED = "1"
 $env:DPL_API_CACHE_DIR = "C:\path\to\verified-cache"
 $env:DPL_API_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))")
 docker compose up --build -d
@@ -144,16 +142,14 @@ file or shared Compose configuration output.
 
 The opt-in Docker smoke test builds the image and exercises liveness, authenticated
 REST and GraphQL, and unauthorized access with external networking disabled. It
-runs on a hosted runner by default. To use a dedicated Docker-capable self-hosted
-Linux x64 runner labelled dp-docker, set DP_DOCKER_RUNNER to docker. Do not grant
-ordinary CI runners access to the Docker socket just for this workflow.
+runs on GitHub-hosted runners only. Do not attach private self-hosted runners to
+this public repository.
 
-This is a local deployment baseline, not a hosted production release. The lock,
-a reviewed immutable base image, explicit hosted identity/TLS configuration, a
-verified cache provisioning strategy and resource-control validation remain required.
+This is a local deployment baseline, not a hosted production release. Explicit
+hosted identity/TLS configuration, a verified cache provisioning strategy and
+resource-control validation remain required.
 The current offline cache mount cannot simply be replaced by an ephemeral hosted
-filesystem. No registry publication, cloud resource, schedule or paid infrastructure
-is created by these files.
+filesystem. No cloud resource, schedule or paid infrastructure is created by these files.
 
 ## Canonical archive (opt-in)
 
@@ -168,16 +164,15 @@ Compose override and hosted release gates.
 ## Release validation
 
 Use the manual **Prepare API release candidate** workflow from main to generate the
-missing Poetry lock, resolve the Docker base image digest and validate the resulting
+Poetry lock when absent, resolve the Docker base image digest and validate the resulting
 candidate. Enable the optional create_review_branch input to push a new branch
 containing only the validated lock and Dockerfile. The workflow never opens a PR,
 merges main, publishes an image or provisions a service. Review the branch and its
 workflow evidence before merging. Diagnostics are uploaded when the runner starts
 and the validation command produces a log.
 
-The workflow needs a Docker-capable Linux runner. If GitHub-hosted minutes are not
-available, register an appropriate dedicated runner and select it with
-DP_DOCKER_RUNNER=docker, or run the same validation on a trusted local machine with
+The workflow uses a GitHub-hosted Linux runner. Alternatively, run the same
+validation on a trusted local machine with
 Python 3.13, Poetry 2.5.1, Git, and Docker (including Buildx):
 
 ```bash
@@ -190,15 +185,28 @@ tests and package building, builds the locked Docker image and exercises it with
 networking disabled. No image is pushed. A failed command stops the process; any
 generated local files remain for inspection and must not be committed as validated.
 Successful validation permits review of poetry.lock and Dockerfile, not deployment.
-The private control plane must then record the new reviewed commit and recheck its
-SDK pins. Docker base image pinning does not freeze operating-system package
+Deployment operators must record the reviewed commit and recheck its SDK pins. Docker base image pinning does not freeze operating-system package
 repositories or establish byte-for-byte image reproducibility.
+
+## Image publication
+
+The manual **Publish API image** workflow on main revalidates the committed lock,
+runs all quality checks, builds a linux/amd64 image, and smoke-tests that exact
+image with external networking disabled before authenticating to GitHub Container
+Registry (GHCR). Select the explicit publish input to authorize publication.
+
+The workflow publishes a unique commit/run tag and records the immutable
+repository@sha256 digest in its summary and api-image-receipt.json artifact.
+Deployments must use the recorded digest rather than a mutable tag. It includes
+application code and dependencies only, not a dataset, deployment configuration,
+or runtime credential. Package visibility and pull permissions are managed
+separately by the owner. Publication does not create a hosting service.
 
 ## CI runners
 
-CI uses GitHub-hosted runners by default. If a compatible self-hosted Linux x64 runner with
-label dp-ci is registered for this private repository, set the repository variable
-DP_RUNNER to docker to use it. Only trusted contributors should have access to such runners.
+All workflows use GitHub-hosted runners. Never register or grant access to private
+self-hosted runners in this public repository; a pull request can modify workflow
+files. Repository runner access must be checked separately.
 
 ## Scope
 
@@ -211,7 +219,10 @@ snake_case and GraphQL camelCase. SDK calls run on worker threads with request-l
 memoization and a new SDK client per request. Metadata is one authorization scope.
 
 The result cap does not bound the SDK's full local catalogue scan. Before deployment,
-commit a reviewed dependency lock, confirm CI passes,
-complete execution/concurrency limits and per-dataset authorization as needed, and
-configure authenticated hosting. No cloud provider is selected. This private
-repository is not yet pinned by the control plane.
+confirm the locked image passes CI, complete execution/concurrency limits and
+per-dataset authorization as needed, and configure authenticated hosting. No
+cloud provider is selected here.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

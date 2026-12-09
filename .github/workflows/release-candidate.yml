@@ -19,7 +19,7 @@ concurrency:
 jobs:
   validate:
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.DP_DOCKER_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-docker"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +69,7 @@ jobs:
   review-branch:
     if: github.ref == 'refs/heads/main' && inputs.create_review_branch
     needs: validate
-    runs-on: ${{ vars.DP_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-ci"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write

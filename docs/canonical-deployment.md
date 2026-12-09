@@ -67,20 +67,19 @@ docker compose -f compose.yaml -f compose.canonical.yaml up --build -d
 The service is published on loopback only. Test liveness, authenticated catalogue
 discovery and a pinned download; verify the downloaded SHA-256 independently.
 Stop the service with the same Compose files and the down subcommand. Do not share
-a rendered Compose configuration containing secrets. A development-only unlocked
-build still requires an explicit DPL_API_ALLOW_UNLOCKED=1 setting.
+a rendered Compose configuration containing secrets. Use the committed reviewed lock and image pins for builds.
 
 ## Hosted deployment gates
 
-The private data-platform control plane will own provider configuration, secrets,
-approved pins, rollout and resource limits. A serverless container runtime such as
+The deployment operator owns provider configuration, secrets, approved pins,
+rollout and resource limits. A serverless container runtime such as
 Cloud Run is a candidate, but this change creates no cloud resources and makes no
 deployment request.
 
 Before enabling a hosted endpoint, require:
 
 - reviewed Poetry lock and an immutable base image; successful CI and container smoke tests;
-- immutable private image publication and an approved tag/digest in the control plane;
+- immutable image publication and an approved tag/digest in the control plane;
 - dedicated read-only R2 credentials, verified approved catalogue and artifact pins;
 - TLS and authenticated ingress; separate identity and authorization review;
 - one worker per instance, a dedicated bounded cache, and explicit memory, CPU,
