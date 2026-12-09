@@ -132,6 +132,21 @@ def test_sdk_download_and_corruption(tmp_path: Path, monkeypatch: pytest.MonkeyP
         {"year": 2020, "value": 1.5},
         {"year": 2021, "value": None},
     ]
+    # Query the same verified bytes through the real GraphQL adapter.
+    query = (
+        'query ($version: String!) { datasetRecords(datasetId: "synthetic.observations", '
+        'version: $version, columns: ["value", "year"], first: 2) '
+        '{ records artifactSha256 nextOffset } }'
+    )
+    graph = http.post(
+        "/graphql", json={"query": query, "variables": {"version": version}}, headers=AUTH
+    )
+    assert graph.status_code == 200
+    assert graph.json()["data"]["datasetRecords"] == {
+        "records": [["1.5", "2020"], [None, "2021"]],
+        "artifactSha256": sha256(parquet),
+        "nextOffset": None,
+    }
     path.write_bytes(b"corrupt")
     failed = http.get(url, headers=AUTH)
     assert failed.status_code == 503
