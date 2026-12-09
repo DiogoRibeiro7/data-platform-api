@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ${{ vars.DP_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-ci"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -23,14 +23,9 @@ jobs:
         run: pipx install --python "$(command -v python)" poetry==2.5.1
       - name: Install dependencies
         run: |
-          if [ -f poetry.lock ]; then
-            poetry check --lock
-            poetry sync --no-interaction
-            git diff --exit-code -- poetry.lock
-          else
-            echo "::warning::No reviewed lock exists; this is development validation only."
-            poetry install --no-interaction
-          fi
+          poetry check --lock
+          poetry sync --no-interaction
+          git diff --exit-code -- poetry.lock
       - name: Lint
         run: poetry run ruff check .
       - name: Type check
