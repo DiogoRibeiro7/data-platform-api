@@ -1,0 +1,149 @@
+name: Publish API image
+
+# The owner explicitly approves each publication. Nothing deploys a service.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated image to GitHub Container Registry
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-image-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate committed release inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f poetry.lock
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          lines = Path("Dockerfile").read_text(encoding="utf-8").splitlines()
+          stages = [line for line in lines if line.lstrip().upper().startswith("FROM ")]
+          pattern = (
+              r"FROM docker\.io/library/python:3\.13-slim@"
+              r"(sha256:[0-9a-f]{64}) AS (builder|runtime)"
+          )
+          matches = [re.fullmatch(pattern, line) for line in stages]
+          if len(matches) != 2 or any(match is None for match in matches):
+              raise SystemExit("Both Docker stages must use reviewed immutable base pins.")
+          assert matches[0] is not None and matches[1] is not None
+          if matches[0][1] != matches[1][1] or [m[2] for m in matches] != ["builder", "runtime"]:
+              raise SystemExit("Docker base stages disagree.")
+          PY
+      - name: Install Poetry
+        run: pipx install --python "$(command -v python)" poetry==2.5.1
+      - name: Validate the locked source
+        run: |
+          set -euo pipefail
+          poetry check --lock
+          poetry sync --no-interaction
+          poetry run ruff check .
+          poetry run mypy src tests
+          poetry run pytest -q
+          poetry build --no-interaction
+          git diff --exit-code -- poetry.lock Dockerfile
+      - name: Build candidate
+        id: image
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          repository="ghcr.io/${REPOSITORY,,}"
+          tag="sha-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image="$repository:$tag"
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --tag "$image" .
+          {
+            echo "repository=$repository"
+            echo "image=$image"
+          } >> "$GITHUB_OUTPUT"
+      - name: Smoke test the exact image
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          docker run --rm -i --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 768m --cpus 1 --pids-limit 128 \
+            --entrypoint python "$IMAGE" - < tools/docker_smoke.py
+      - name: Authenticate to GHCR only after validation
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Publish tested image and record immutable identity
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE"
+          descriptor="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}')"
+          export DESCRIPTOR="$descriptor"
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          descriptor = json.loads(os.environ["DESCRIPTOR"])
+          digest = descriptor.get("digest")
+          if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+              raise SystemExit("Registry did not return a valid image digest.")
+          # Use the digest, not a mutable image tag, in downstream deployment.
+          immutable_image = f'{os.environ["IMAGE_REPOSITORY"]}@{digest}'
+          receipt = {
+              "source_commit": os.environ["GITHUB_SHA"],
+              "image": immutable_image,
+              "tag": os.environ["IMAGE"],
+              "platform": "linux/amd64",
+              "lock_sha256": hashlib.sha256(Path("poetry.lock").read_bytes()).hexdigest(),
+              "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+              "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+          Path("api-image-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### Validated API image\n\n`{immutable_image}`\n\n")
+              summary.write(f'Source commit: `{receipt["source_commit"]}`\n')
+          PY
+      - name: Upload publication receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-image-receipt
+          path: api-image-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
