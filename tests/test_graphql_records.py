@@ -96,7 +96,7 @@ def records(
     authenticated: bool = True,
 ) -> Response:
     """Submit a parameterized GraphQL request."""
-    return fixture.client().post(
+    response = fixture.client().post(
         "/graphql",
         json={
             "query": QUERY,
@@ -109,6 +109,8 @@ def records(
         },
         headers=AUTH if authenticated else {},
     )
+    assert isinstance(response, Response)
+    return response
 
 
 def test_order_precision_and_pagination(fixture: Fixture) -> None:
