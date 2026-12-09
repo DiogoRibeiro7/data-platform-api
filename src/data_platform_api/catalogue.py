@@ -19,7 +19,9 @@ MESSAGES = {
     "CATALOGUE_LIMIT": "Catalogue exceeds the configured result limit.",
     "ARTIFACT_UNAVAILABLE": "Verified dataset artifact unavailable.",
     "ARTIFACT_LIMIT": "Dataset artifact exceeds the download size limit.",
-    "PARTITIONED_DATASET": "Partitioned datasets require a partition-aware download.",
+    "PARTITIONED_DATASET": "Partitioned datasets require partition-aware access.",
+    "RECORD_LIMIT": "Record query exceeds the configured scan or result limit.",
+    "UNSUPPORTED_COLUMN_TYPE": "Selected column type is not supported by record queries.",
 }
 MAX_PAGE = 100
 MAX_SNAPSHOT_RECORDS = 5000
