@@ -61,7 +61,10 @@ def client(source: Source) -> TestClient:
 
 
 def gql(client: TestClient, query: str, **variables: Any) -> Response:
-    return client.post("/graphql", json={"query": query, "variables": variables}, headers=AUTH)
+    response = client.post("/graphql", json={"query": query, "variables": variables}, headers=AUTH)
+    # Some TestClient versions expose post() as Any; narrow at the test boundary.
+    assert isinstance(response, Response)
+    return response
 
 
 def test_authentication(client: TestClient, source: Source) -> None:
