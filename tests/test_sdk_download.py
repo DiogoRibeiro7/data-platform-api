@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
+import shutil
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -113,6 +115,7 @@ def test_sdk_download_and_corruption(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert isinstance(path, Path)
     assert path.read_bytes() == parquet
 
+    monkeypatch.setenv("DPL_API_MODE", "offline")
     monkeypatch.setenv("DATA_PLATFORM_CACHE_DIR", str(cache))
     monkeypatch.delenv("DATA_PLATFORM_RAW_CACHE", raising=False)
     monkeypatch.delenv("DATA_PLATFORM_CURATED_CACHE", raising=False)
@@ -155,3 +158,59 @@ def test_sdk_download_and_corruption(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert str(path) not in failed.text
     path.unlink()
     assert http.get(url, headers=AUTH).status_code == 503
+
+
+def test_canonical_mode_reads_only_approved_pins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    version, parquet = publish_fixture(tmp_path)
+    cache = tmp_path / "api-cache"
+
+    def forbid_discovery(*args: object, **kwargs: object) -> None:
+        raise AssertionError("Canonical API must not list or search the remote archive.")
+
+    for name in ("list", "search", "versions"):
+        monkeypatch.setattr(DataClient, name, forbid_discovery)
+
+    monkeypatch.setenv("DPL_API_MODE", "canonical")
+    monkeypatch.setenv("DPL_API_ARCHIVE", "local")
+    monkeypatch.setenv("DPL_API_LOCAL_ARCHIVE", str(tmp_path / "archive"))
+    monkeypatch.setenv("DPL_API_PINS", json.dumps([{"dataset_id": DATASET, "version": version}]))
+    monkeypatch.setenv("DATA_PLATFORM_CACHE_DIR", str(cache))
+    http = TestClient(create_app(token=TOKEN))
+    assert http.get("/health/live").status_code == 200
+    assert http.get("/v1/datasets").status_code == 401
+    assert not cache.exists()
+
+    unknown = "/v1/datasets/unapproved.table/versions/" + version + "/download"
+    assert http.get(unknown, headers=AUTH).status_code == 404
+    assert not cache.exists()
+
+    page = http.get("/v1/datasets", params={"q": "synthetic year"}, headers=AUTH)
+    assert page.status_code == 200
+    records = page.json()["nodes"]
+    assert len(records) == 1
+    assert records[0]["version"] == version
+    assert records[0]["artifact_sha256"] == sha256(parquet)
+    assert records[0]["columns"] == ["year", "value"]
+    assert records[0]["sources"] == ["synthetic"]
+
+    # Metadata discovery must fetch only the approved catalogue, not the artifact.
+    artifact = cache / "curated" / "parquet" / "v1" / f"{sha256(parquet)}.parquet"
+    assert not artifact.exists()
+    url = f"/v1/datasets/{DATASET}/versions/{version}/download"
+    assert http.get(url.replace(version, "9" * 64), headers=AUTH).status_code == 404
+    assert not artifact.exists()
+    download = http.get(url, headers=AUTH)
+    assert download.status_code == 200
+    assert download.content == parquet
+    assert artifact.read_bytes() == parquet
+
+    # Cache hits must keep working without the archive. Corruption must fail closed.
+    shutil.rmtree(tmp_path / "archive")
+    assert http.get(url, headers=AUTH).content == parquet
+    artifact.write_bytes(b"corrupt")
+    failed = http.get(url, headers=AUTH)
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "ARTIFACT_UNAVAILABLE"
+    assert artifact.read_bytes() == b"corrupt"

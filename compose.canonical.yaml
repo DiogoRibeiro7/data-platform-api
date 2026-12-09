@@ -1,0 +1,20 @@
+# Explicit opt-in; use with compose.yaml only on a trusted local machine.
+# The separate cache directory must be writable by container UID 10001.
+services:
+  api:
+    environment:
+      - DPL_API_MODE=canonical
+      - DPL_API_ARCHIVE=r2
+      - DPL_API_PINS
+      - DPL_CURATED_BUCKET
+      - DPL_CURATED_ENDPOINT
+      - R2_ACCOUNT_ID
+      - DPL_CURATED_READ_ACCESS_KEY_ID
+      - DPL_CURATED_READ_SECRET_ACCESS_KEY
+    volumes:
+      - type: bind
+        source: "${DPL_API_CACHE_DIR:?Set a dedicated writable API cache directory}"
+        target: /data/cache
+        read_only: false
+        bind:
+          create_host_path: false
