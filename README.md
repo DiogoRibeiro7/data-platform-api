@@ -114,6 +114,47 @@ projections fail closed, rather than silently truncating data. No arbitrary SQL,
 filters, joins, remote providers, partitioned datasets or latest-version fallback
 are accepted. Use the access SDK and SQL engines for larger analytical workloads.
 
+## Docker (local deployment)
+
+The image runs the REST and GraphQL interfaces together in a single non-root ASGI
+worker. It listens on the container's PORT (8080 by default) and exposes a liveness
+probe at /health/live. Docker Compose publishes the port on host loopback only
+(default 8000), mounts the existing verified SDK cache read-only and applies CPU,
+memory, process and privilege limits. The container does not download upstream data
+or require provider credentials. It can start with an empty cache.
+
+Builds require a reviewed poetry.lock by default. Until that lock is available,
+use the explicit development-only override. For example, in PowerShell:
+
+```powershell
+$env:DPL_API_ALLOW_UNLOCKED = "1"
+$env:DPL_API_CACHE_DIR = "C:\path\to\verified-cache"
+$env:DPL_API_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))")
+docker compose up --build -d
+curl.exe http://127.0.0.1:8000/health/live
+curl.exe -H "Authorization: Bearer $env:DPL_API_TOKEN" http://127.0.0.1:8000/v1/datasets
+docker compose down
+```
+
+The cache directory must already exist and contain the SDK's raw/ and curated/
+layout if populated. On Linux, ensure UID/GID 10001 can read and traverse the
+mounted cache without granting broader access to sensitive datasets. The token is
+injected at runtime; do not put it in a Dockerfile, image, committed environment
+file or shared Compose configuration output.
+
+The opt-in Docker smoke test builds the image and exercises liveness, authenticated
+REST and GraphQL, and unauthorized access with external networking disabled. It
+runs on a hosted runner by default. To use a dedicated Docker-capable self-hosted
+Linux x64 runner labelled dp-docker, set DP_DOCKER_RUNNER to docker. Do not grant
+ordinary CI runners access to the Docker socket just for this workflow.
+
+This is a local deployment baseline, not a hosted production release. The lock,
+a reviewed immutable base image, explicit hosted identity/TLS configuration, a
+verified cache provisioning strategy and resource-control validation remain required.
+The current offline cache mount cannot simply be replaced by an ephemeral hosted
+filesystem. No registry publication, cloud resource, schedule or paid infrastructure
+is created by these files.
+
 ## CI runners
 
 CI uses GitHub-hosted runners by default. If a compatible self-hosted Linux x64 runner with
@@ -123,7 +164,7 @@ DP_RUNNER to docker to use it. Only trusted contributors should have access to s
 ## Scope
 
 Read-only offline metadata, bounded downloads and GraphQL record queries from access v0.3.0. No remote providers,
-mutations, subscriptions, deployment or write credentials. The GraphQL endpoint
+mutations, subscriptions, hosted deployment or write credentials. The GraphQL endpoint
 accepts one bounded query without fragments, directives or introspection. Both
 transports share validation, metadata mapping, paging and stable errors; REST uses
 snake_case and GraphQL camelCase. SDK calls run on worker threads with request-local

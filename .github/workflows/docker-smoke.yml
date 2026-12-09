@@ -1,0 +1,30 @@
+name: Docker smoke test
+
+# Opt-in while hosted runner availability and the lock file remain unresolved.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ${{ vars.DP_DOCKER_RUNNER == 'docker' && fromJSON('["self-hosted","linux","x64","dp-docker"]') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build development image
+        run: docker build --build-arg ALLOW_UNLOCKED=1 --tag data-platform-api:smoke .
+      - name: Smoke test offline and read-only
+        run: |
+          docker run --rm --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 768m --cpus 1 --pids-limit 128 \
+            --mount "type=bind,source=$PWD/tools/docker_smoke.py,target=/smoke.py,readonly" \
+            --entrypoint python data-platform-api:smoke /smoke.py
+      - name: Remove smoke image
+        if: always()
+        run: docker image rm data-platform-api:smoke || true

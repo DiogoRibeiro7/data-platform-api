@@ -1,0 +1,11 @@
+# Fail closed: only application source and dependency metadata enter the build.
+**
+!pyproject.toml
+!poetry.lock
+!README.md
+!src/
+!src/**
+src/**/__pycache__/
+src/**/*.pyc
+src/**/.env
+src/**/.env.*
