@@ -47,6 +47,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 # Poetry installs the root project in editable mode, so include its source.
 COPY --from=builder /app/src /app/src
+COPY --from=builder /app/LICENSE /app/LICENSE
 USER 10001:10001
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
