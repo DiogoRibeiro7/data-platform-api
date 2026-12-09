@@ -1,0 +1,41 @@
+[tool.poetry]
+name = "data-platform-api"
+version = "0.1.0"
+description = "REST and GraphQL serving application for verified data platform access."
+authors = []
+readme = "README.md"
+packages = [{ include = "data_platform_api", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.15"
+data-platform-access = { git = "https://github.com/DiogoRibeiro7/data-platform-access.git", tag = "v0.3.0" }
+fastapi = ">=0.115,<1"
+pydantic = ">=2.10,<3"
+strawberry-graphql = ">=0.280,<1"
+graphql-core = ">=3.2.6,<3.3"
+uvicorn = ">=0.34,<1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8,<10"
+httpx = ">=0.28,<1"
+ruff = ">=0.11,<1"
+mypy = ">=1.15,<3"
+
+[build-system]
+requires = ["poetry-core>=2,<3"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
