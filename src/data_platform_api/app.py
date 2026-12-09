@@ -7,13 +7,14 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from graphql import GraphQLError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from data_platform_api.catalogue import ApiError, CatalogueSession, Page, Record, SourceFactory
+from data_platform_api.downloads import ArtifactReader, download_parquet
 from data_platform_api.graphql_api import schema, validate_query
-from data_platform_api.sdk import OfflineCatalogue
+from data_platform_api.sdk import OfflineCatalogue, read_offline_artifact
 
 MAX_BODY = 16 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
@@ -23,6 +24,9 @@ HTTP_STATUS = {
     "INVALID_CURSOR": 400,
     "CATALOGUE_UNAVAILABLE": 503,
     "CATALOGUE_LIMIT": 503,
+    "ARTIFACT_UNAVAILABLE": 503,
+    "ARTIFACT_LIMIT": 413,
+    "PARTITIONED_DATASET": 409,
 }
 
 
@@ -72,7 +76,10 @@ def _execute(body: GraphQLRequest, session: CatalogueSession) -> JSONResponse:
 
 
 def create_app(
-    source_factory: SourceFactory = OfflineCatalogue, *, token: str | None = None
+    source_factory: SourceFactory = OfflineCatalogue,
+    *,
+    token: str | None = None,
+    artifact_reader: ArtifactReader = read_offline_artifact,
 ) -> FastAPI:
     """Build the local read-only service; reject absent or malformed credentials."""
     configured = os.environ.get("DPL_API_TOKEN", "") if token is None else token
@@ -134,6 +141,30 @@ def create_app(
         current: Annotated[CatalogueSession, Depends(session)],
     ) -> Record:
         return current.get(dataset_id, version)
+
+    @app.get("/v1/datasets/{dataset_id}/versions/{version}/download")
+    def download(
+        dataset_id: str,
+        version: str,
+        current: Annotated[CatalogueSession, Depends(session)],
+    ) -> Response:
+        """Serve the exact verified Parquet artifact, never a filesystem path."""
+        record = current.get(dataset_id, version)
+        artifact = download_parquet(record, artifact_reader)
+        return Response(
+            content=artifact.payload,
+            media_type="application/vnd.apache.parquet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{artifact.sha256}.parquet"',
+                "Content-Digest": artifact.content_digest,
+                "ETag": f'"{artifact.sha256}"',
+                "X-DPL-Catalogue-SHA256": record.version,
+                "X-DPL-Artifact-SHA256": artifact.sha256,
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Accept-Ranges": "none",
+            },
+        )
 
     @app.post("/graphql")
     async def graphql(
