@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from graphql import GraphQLError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from data_platform_api.canonical import CanonicalArchive
 from data_platform_api.catalogue import ApiError, CatalogueSession, Page, Record, SourceFactory
 from data_platform_api.downloads import ArtifactReader, download_parquet
 from data_platform_api.graphql_api import GraphQLContext, schema, validate_query
@@ -80,17 +81,36 @@ def _execute(
 
 
 def create_app(
-    source_factory: SourceFactory = OfflineCatalogue,
+    source_factory: SourceFactory | None = None,
     *,
     token: str | None = None,
-    artifact_reader: ArtifactReader = read_offline_artifact,
+    artifact_reader: ArtifactReader | None = None,
 ) -> FastAPI:
-    """Build the local read-only service; reject absent or malformed credentials."""
+    """Build the read-only service; reject absent credentials or invalid configuration."""
     configured = os.environ.get("DPL_API_TOKEN", "") if token is None else token
     if re.fullmatch(r"[A-Za-z0-9_-]{32,}", configured) is None:
         raise ValueError("DPL_API_TOKEN must contain at least 32 URL-safe characters.")
     secret = configured.encode("ascii")
     cursor_key = hmac.digest(secret, b"data-platform-api/cursor/v1", "sha256")
+
+    # Explicitly injected adapters are used by tests and trusted application composition.
+    # Otherwise only the operator can opt into canonical access.
+    factory: SourceFactory
+    reader: ArtifactReader
+    if source_factory is None and artifact_reader is None:
+        mode = os.environ.get("DPL_API_MODE", "offline")
+        if mode == "canonical":
+            canonical = CanonicalArchive.from_env(os.environ)
+            factory = canonical.source
+            reader = canonical.read
+        elif mode == "offline":
+            factory = OfflineCatalogue
+            reader = read_offline_artifact
+        else:
+            raise ValueError("DPL_API_MODE must be offline or canonical.")
+    else:
+        factory = OfflineCatalogue if source_factory is None else source_factory
+        reader = read_offline_artifact if artifact_reader is None else artifact_reader
 
     app = FastAPI(
         title="Data Platform API", version="0.1.0", docs_url=None,
@@ -107,7 +127,7 @@ def create_app(
                 detail={"code": "UNAUTHORIZED"},
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return CatalogueSession(source_factory, cursor_key)
+        return CatalogueSession(factory, cursor_key)
 
     @app.exception_handler(ApiError)
     async def public_error(_request: Request, error: ApiError) -> JSONResponse:
@@ -154,7 +174,7 @@ def create_app(
     ) -> Response:
         """Serve the exact verified Parquet artifact, never a filesystem path."""
         record = current.get(dataset_id, version)
-        artifact = download_parquet(record, artifact_reader)
+        artifact = download_parquet(record, reader)
         return Response(
             content=artifact.payload,
             media_type="application/vnd.apache.parquet",
@@ -187,6 +207,6 @@ def create_app(
         except ValidationError:
             raise HTTPException(status_code=400, detail={"code": "INVALID_REQUEST"}) from None
         # The SDK is synchronous: do not block the ASGI event loop.
-        return await run_in_threadpool(_execute, body, current, artifact_reader)
+        return await run_in_threadpool(_execute, body, current, reader)
 
     return app
