@@ -210,7 +210,8 @@ files. Repository runner access must be checked separately.
 
 ## Scope
 
-Read-only metadata, bounded downloads and GraphQL record queries from access v0.3.0.
+Read-only metadata, bounded downloads and GraphQL record queries from access v0.3.1
+(the v0.3.0 code, under PolyForm Noncommercial 1.0.0).
 Offline by default; canonical archive reads are opt-in. No mutations, subscriptions,
 hosted deployment or write credentials. The GraphQL endpoint
 accepts one bounded query without fragments, directives or introspection. Both
