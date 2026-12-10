@@ -225,4 +225,9 @@ cloud provider is selected here.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[PolyForm Noncommercial License 1.0.0](LICENSE), since 2026-12-10. Any noncommercial use is
+permitted, including personal research and use by educational, public research and government
+institutions. Commercial use needs a separate licence from the copyright holder
+([DiogoRibeiro7](https://github.com/DiogoRibeiro7)).
+
+Everything published here before 2026-12-10 remains available under the MIT License.

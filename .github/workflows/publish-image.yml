@@ -78,7 +78,7 @@ jobs:
           docker build --platform linux/amd64 \
             --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0" \
             --tag "$image" .
           {
             echo "repository=$repository"
