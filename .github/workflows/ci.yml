@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: |
           poetry check --lock
-          poetry sync --no-interaction
+          poetry sync --all-extras --no-interaction
           git diff --exit-code -- poetry.lock
       - name: Lint
         run: poetry run ruff check .
