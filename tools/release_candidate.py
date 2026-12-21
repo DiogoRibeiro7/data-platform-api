@@ -83,7 +83,7 @@ def prepare(root: Path) -> None:
         run(["poetry", "lock", "--no-interaction"], root)
     run(["poetry", "check", "--lock"], root)
     lock_hash = hashlib.sha256(lock.read_bytes()).hexdigest()
-    run(["poetry", "sync", "--no-interaction"], root)
+    run(["poetry", "sync", "--all-extras", "--no-interaction"], root)
     run(["poetry", "run", "ruff", "check", "."], root)
     run(["poetry", "run", "mypy", "src", "tests"], root)
     run(["poetry", "run", "pytest", "-q"], root)

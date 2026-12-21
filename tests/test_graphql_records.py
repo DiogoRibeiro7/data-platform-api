@@ -10,7 +10,7 @@ from importlib import import_module
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 
 from data_platform_api.app import create_app
 from data_platform_api.catalogue import Record

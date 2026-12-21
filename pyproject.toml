@@ -14,10 +14,17 @@ pydantic = ">=2.10,<3"
 strawberry-graphql = ">=0.280,<1"
 graphql-core = ">=3.2.6,<3.3"
 uvicorn = ">=0.34,<1"
+mcp = { version = ">=2.4,<3", optional = true }
+
+[tool.poetry.extras]
+mcp = ["mcp"]
+
+[tool.poetry.scripts]
+data-platform-mcp = "data_platform_api.mcp_server:main"
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8,<10"
-httpx = ">=0.28,<1"
+httpx2 = ">=2.18,<3"
 ruff = ">=0.11,<1"
 mypy = ">=1.15,<3"
 

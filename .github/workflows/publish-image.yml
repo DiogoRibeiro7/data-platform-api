@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           poetry check --lock
-          poetry sync --no-interaction
+          poetry sync --all-extras --no-interaction
           poetry run ruff check .
           poetry run mypy src tests
           poetry run pytest -q

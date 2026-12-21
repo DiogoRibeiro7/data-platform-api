@@ -114,6 +114,50 @@ projections fail closed, rather than silently truncating data. No arbitrary SQL,
 filters, joins, client-selected providers, partitioned datasets or latest-version fallback
 are accepted. Use the access SDK and SQL engines for larger analytical workloads.
 
+## Read-only MCP adapter
+
+An optional Model Context Protocol server lets an agent read the catalogue through this
+API. It is an HTTP client of a running API: it holds the API's URL and bearer token, and
+never the SDK cache, storage credentials or provider settings. Install the `mcp` extra
+and run it over stdio:
+
+```bash
+poetry sync --extras mcp
+poetry run data-platform-mcp        # or: python -m data_platform_api.mcp_server
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `DPL_API_URL` | The API's root URL; default `http://127.0.0.1:8000`. Plain http is accepted only for this machine; anything else must be https, with no credentials, path or query. |
+| `DPL_API_TOKEN` | The API's bearer token. |
+| `DPL_API_ENV_FILE` | Instead of `DPL_API_TOKEN`: a dotenv file from which only `DPL_API_TOKEN` is read, so the token stays out of the MCP client's configuration. |
+
+```json
+{
+  "mcpServers": {
+    "data-platform": {
+      "command": "data-platform-mcp",
+      "env": { "DPL_API_ENV_FILE": "/path/to/.env.api" }
+    }
+  }
+}
+```
+
+| Tool | API call | Returns |
+| --- | --- | --- |
+| `search_datasets` | `GET /v1/datasets` | Dataset versions matching the words, or all; pages of up to 100 |
+| `list_dataset_versions` | `GET /v1/datasets/{id}/versions` | Every immutable version of one dataset |
+| `get_dataset_version` | `GET /v1/datasets/{id}/versions/{version}` | Rows, size, columns, layer and sources of one version |
+| `query_records` | `datasetRecords` (GraphQL) | Up to 100 rows and 16 columns of one version, in file order |
+| `inspect_provenance` | the version, then its download | Sources and identities, and whether the served file matches them |
+
+Every tool is annotated read-only and makes one API call (`inspect_provenance` makes
+two). Inputs carry the API's own limits and are checked before any request; the API
+still enforces them. `inspect_provenance` hashes the downloaded file against the
+version's artifact SHA-256, size, identity headers and `Content-Digest`, then discards it:
+no tool returns file bytes. Errors carry only the API's public code and message. There
+is no SQL, filter, write, latest-version fallback or pipeline status.
+
 ## Docker (local deployment)
 
 The image runs the REST and GraphQL interfaces together in a single non-root ASGI
@@ -210,7 +254,8 @@ files. Repository runner access must be checked separately.
 
 ## Scope
 
-Read-only metadata, bounded downloads and GraphQL record queries from access v0.5.0
+Read-only metadata, bounded downloads, GraphQL record queries and an optional MCP
+adapter over them, from access v0.5.0
 (with lakehouse v0.5.0, under PolyForm Noncommercial 1.0.0).
 Offline by default; canonical archive reads are opt-in. No mutations, subscriptions,
 hosted deployment or write credentials. The GraphQL endpoint
